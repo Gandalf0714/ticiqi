@@ -1,0 +1,787 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>提词器</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    background: #0a0a0a;
+    color: #e0e0e0;
+    height: 100vh;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  /* ===== 编辑模式 ===== */
+  #editMode {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100vh;
+    padding: 4vw;
+  }
+
+  #editMode h1 {
+    font-size: clamp(28px, 4vw, 48px);
+    font-weight: 300;
+    color: #ffffff;
+    margin-bottom: 8px;
+    letter-spacing: 0.04em;
+  }
+
+  #editMode .subtitle {
+    font-size: 14px;
+    color: #666;
+    margin-bottom: 32px;
+  }
+
+  #editMode textarea {
+    width: 100%;
+    max-width: 800px;
+    flex: 1;
+    max-height: 60vh;
+    background: #141414;
+    border: 1px solid #2a2a2a;
+    border-radius: 8px;
+    color: #ddd;
+    font-size: 18px;
+    line-height: 1.7;
+    padding: 24px 28px;
+    resize: none;
+    outline: none;
+    transition: border-color 0.2s;
+    font-family: inherit;
+  }
+
+  #editMode textarea:focus {
+    border-color: #555;
+  }
+
+  #editMode .btn-row {
+    display: flex;
+    gap: 12px;
+    margin-top: 24px;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .btn {
+    padding: 12px 36px;
+    border: none;
+    border-radius: 6px;
+    font-size: 16px;
+    cursor: pointer;
+    transition: background 0.2s, opacity 0.2s;
+    font-family: inherit;
+  }
+
+  .btn-primary {
+    background: #2563eb;
+    color: #fff;
+  }
+  .btn-primary:hover { background: #1d4ed8; }
+
+  .btn-ghost {
+    background: transparent;
+    color: #888;
+    border: 1px solid #333;
+  }
+  .btn-ghost:hover { color: #ccc; border-color: #555; }
+
+  /* ===== 提词模式 ===== */
+  #prompterMode {
+    display: none;
+    position: relative;
+    height: 100vh;
+    overflow: hidden;
+    background: #080808;
+  }
+
+  #prompterViewport {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    /* 阅读区占屏幕中间偏上 */
+    top: 6%;
+    bottom: 15%;
+    padding: 0 8%;
+  }
+
+  #scrollingText {
+    position: absolute;
+    left: 0;
+    right: 0;
+    padding: 0 8%;
+    /* 用 transform 驱动滚动，初始在视口下方 */
+    transform: translateY(0);
+    will-change: transform;
+    font-size: 56px;
+    line-height: 1.5;
+    font-weight: 500;
+    color: #f0f0f0;
+    white-space: pre-wrap;
+    word-break: break-word;
+    text-align: center;
+  }
+
+  /* 阅读引导线 */
+  #guideLine {
+    position: absolute;
+    left: 5%;
+    right: 5%;
+    top: 38%;
+    height: 1px;
+    background: rgba(255, 255, 255, 0.12);
+    pointer-events: none;
+    z-index: 2;
+  }
+
+  /* ===== 底部控制栏 ===== */
+  #controls {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    padding: 16px 24px;
+    background: linear-gradient(transparent, rgba(0,0,0,0.85) 30%);
+    transition: opacity 0.4s;
+    z-index: 10;
+    flex-wrap: wrap;
+  }
+
+  #controls.hidden {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  #controls .ctrl-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  #controls label {
+    font-size: 13px;
+    color: #777;
+    white-space: nowrap;
+  }
+
+  #controls input[type="range"] {
+    width: 80px;
+    accent-color: #555;
+    cursor: pointer;
+  }
+
+  #btnPause {
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    border: 2px solid #555;
+    background: rgba(255,255,255,0.05);
+    color: #fff;
+    font-size: 20px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: border-color 0.2s, background 0.2s;
+  }
+  #btnPause:hover { border-color: #999; background: rgba(255,255,255,0.1); }
+  #btnPause.paused { border-color: #4ade80; }
+
+  .ctrl-btn {
+    padding: 8px 14px;
+    border-radius: 6px;
+    border: 1px solid #333;
+    background: rgba(255,255,255,0.04);
+    color: #aaa;
+    font-size: 14px;
+    cursor: pointer;
+    font-family: inherit;
+    transition: color 0.2s, border-color 0.2s;
+  }
+  .ctrl-btn:hover { color: #fff; border-color: #555; }
+
+  #speedValue {
+    color: #aaa;
+    font-size: 13px;
+    min-width: 36px;
+    text-align: center;
+  }
+
+  #fontSizeValue {
+    color: #aaa;
+    font-size: 13px;
+    min-width: 36px;
+    text-align: center;
+  }
+
+  /* 颜色选择器 */
+  #fontColorInput {
+    width: 28px;
+    height: 28px;
+    border: 1px solid #444;
+    border-radius: 4px;
+    cursor: pointer;
+    background: transparent;
+    padding: 1px;
+  }
+  #fontColorInput::-webkit-color-swatch-wrapper { padding: 0; }
+  #fontColorInput::-webkit-color-swatch { border: none; border-radius: 3px; }
+
+  /* 进度条 */
+  #progressBar {
+    position: absolute;
+    top: 0;
+    left: 0;
+    height: 3px;
+    background: rgba(255,255,255,0.25);
+    z-index: 10;
+    transition: width 0.1s linear;
+    pointer-events: none;
+    border-radius: 0 2px 2px 0;
+  }
+
+  /* 角落机器人装饰 */
+  .robot {
+    position: absolute;
+    pointer-events: none;
+    z-index: 1;
+    opacity: 0.06;
+    transition: opacity 0.8s;
+  }
+  .robot svg { display: block; }
+
+  #robotBL { bottom: 60px; left: 20px; width: 120px; height: 150px; }
+  #robotBR { bottom: 60px; right: 20px; width: 100px; height: 130px; }
+  #robotTR { top: 20px; right: 30px; width: 80px; height: 100px; }
+
+  /* 镜像翻转 */
+  #prompterViewport.mirrored {
+    transform: scaleX(-1);
+  }
+
+  /* 全屏时调整 */
+  #prompterMode:fullscreen #controls { padding-bottom: 24px; }
+  #prompterMode:fullscreen #prompterViewport { top: 4%; bottom: 12%; }
+
+  #statusText {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    font-size: 48px;
+    color: rgba(255,255,255,0.15);
+    pointer-events: none;
+    z-index: 5;
+    display: none;
+    letter-spacing: 0.2em;
+  }
+
+  /* 响应式 */
+  @media (max-width: 600px) {
+    #controls { gap: 10px; padding: 12px 16px; }
+    #controls input[type="range"] { width: 56px; }
+    #scrollingText { font-size: 36px; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ========== 编辑模式 ========== -->
+<div id="editMode">
+  <h1>提词器</h1>
+  <p class="subtitle">粘贴文稿，点击开始即可滚动</p>
+  <textarea id="textInput" placeholder="在此粘贴或输入你的文稿..."></textarea>
+  <div class="btn-row">
+    <button class="btn btn-primary" id="btnStart" onclick="startPrompter()">开 始 提 词</button>
+    <button class="btn btn-ghost" id="btnClear" onclick="clearText()">清空</button>
+  </div>
+</div>
+
+<!-- ========== 提词模式 ========== -->
+<div id="prompterMode">
+  <div id="progressBar"></div>
+  <div id="prompterViewport">
+    <div id="scrollingText"></div>
+  </div>
+  <div id="guideLine"></div>
+
+  <!-- 角落装饰机器人 -->
+  <div class="robot" id="robotBL">
+    <svg viewBox="0 0 120 150" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <line x1="60" y1="0" x2="60" y2="22" stroke="white" stroke-width="3" stroke-linecap="round"/>
+      <circle cx="60" cy="0" r="5" fill="white"/>
+      <rect x="18" y="22" width="84" height="72" rx="16" stroke="white" stroke-width="3" fill="none"/>
+      <circle cx="44" cy="54" r="7" fill="white"/>
+      <circle cx="76" cy="54" r="7" fill="white"/>
+      <rect x="40" y="70" width="40" height="6" rx="3" fill="white" opacity="0.6"/>
+      <rect x="40" y="94" width="40" height="36" rx="6" stroke="white" stroke-width="3" fill="none"/>
+      <line x1="30" y1="112" x2="6" y2="136" stroke="white" stroke-width="3" stroke-linecap="round"/>
+      <line x1="90" y1="112" x2="114" y2="136" stroke="white" stroke-width="3" stroke-linecap="round"/>
+      <circle cx="6" cy="138" r="4" fill="white"/>
+      <circle cx="114" cy="138" r="4" fill="white"/>
+    </svg>
+  </div>
+
+  <div class="robot" id="robotBR">
+    <svg viewBox="0 0 100 130" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <line x1="50" y1="0" x2="50" y2="18" stroke="white" stroke-width="3" stroke-linecap="round"/>
+      <circle cx="50" cy="0" r="4" fill="white"/>
+      <circle cx="50" cy="22" r="22" stroke="white" stroke-width="3" fill="none"/>
+      <circle cx="40" cy="20" r="4" fill="white"/>
+      <circle cx="56" cy="20" r="4" fill="white"/>
+      <path d="M38 30 Q50 38 62 30" stroke="white" stroke-width="2" fill="none" opacity="0.6"/>
+      <rect x="25" y="48" width="50" height="42" rx="10" stroke="white" stroke-width="3" fill="none"/>
+      <line x1="18" y1="66" x2="2" y2="84" stroke="white" stroke-width="3" stroke-linecap="round"/>
+      <line x1="82" y1="66" x2="98" y2="84" stroke="white" stroke-width="3" stroke-linecap="round"/>
+      <circle cx="2" cy="86" r="3.5" fill="white"/>
+      <circle cx="98" cy="86" r="3.5" fill="white"/>
+    </svg>
+  </div>
+
+  <div class="robot" id="robotTR">
+    <svg viewBox="0 0 80 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <line x1="46" y1="0" x2="46" y2="16" stroke="white" stroke-width="2.5" stroke-linecap="round"/>
+      <circle cx="46" cy="0" r="3.5" fill="white"/>
+      <rect x="10" y="16" width="60" height="52" rx="14" stroke="white" stroke-width="2.5" fill="none"/>
+      <circle cx="30" cy="38" r="5" fill="white"/>
+      <circle cx="50" cy="52" r="5" fill="white"/>
+      <rect x="26" y="68" width="28" height="24" rx="5" stroke="white" stroke-width="2.5" fill="none"/>
+      <line x1="22" y1="80" x2="6" y2="96" stroke="white" stroke-width="2.5" stroke-linecap="round"/>
+      <line x1="58" y1="80" x2="74" y2="96" stroke="white" stroke-width="2.5" stroke-linecap="round"/>
+      <circle cx="6" cy="98" r="3" fill="white"/>
+      <circle cx="74" cy="98" r="3" fill="white"/>
+    </svg>
+  </div>
+
+  <div id="statusText"></div>
+
+  <div id="controls">
+    <button id="btnPause" title="暂停/继续 (空格键)" onclick="togglePause()">▶</button>
+
+    <div class="ctrl-group">
+      <label for="speedSlider">速度</label>
+      <input type="range" id="speedSlider" min="2" max="20" value="6" step="0.5" oninput="onSpeedChange()">
+      <span id="speedValue">1.0x</span>
+    </div>
+
+    <div class="ctrl-group">
+      <label for="fontSizeSlider">字号</label>
+      <input type="range" id="fontSizeSlider" min="32" max="96" value="56" step="2" oninput="onFontSizeChange()">
+      <span id="fontSizeValue">56px</span>
+    </div>
+
+    <div class="ctrl-group">
+      <input type="color" id="fontColorInput" value="#f0f0f0" oninput="onColorChange()" title="字体颜色">
+    </div>
+
+    <button class="ctrl-btn" id="btnMirror" onclick="toggleMirror()" title="镜像翻转 (M)">镜像</button>
+    <button class="ctrl-btn" id="btnFullscreen" onclick="toggleFullscreen()" title="全屏 (F)">全屏</button>
+    <button class="ctrl-btn" onclick="resetScroll()" title="从头开始">从头</button>
+    <button class="ctrl-btn" onclick="stopPrompter()" title="返回编辑 (Esc)">编辑</button>
+  </div>
+</div>
+
+<script>
+  // ===== 状态 =====
+  let isRunning = false;
+  let isPaused = false;
+  let scrollOffset = 0;       // 当前滚动偏移 (px)
+  let speed = 6;              // 与滑块绑定，范围 2-20，映射为 0.5x - 5x
+  let fontSize = 56;
+  let textColor = '#f0f0f0';
+  let isMirrored = false;
+  let rafId = null;
+  let lastTime = 0;
+  let hideControlsTimer = null;
+  let fullText = '';
+
+  // ===== DOM 引用 =====
+  const editMode = document.getElementById('editMode');
+  const prompterMode = document.getElementById('prompterMode');
+  const textInput = document.getElementById('textInput');
+  const scrollingText = document.getElementById('scrollingText');
+  const prompterViewport = document.getElementById('prompterViewport');
+  const controls = document.getElementById('controls');
+  const btnPause = document.getElementById('btnPause');
+  const statusText = document.getElementById('statusText');
+  const speedSlider = document.getElementById('speedSlider');
+  const speedValue = document.getElementById('speedValue');
+  const fontSizeSlider = document.getElementById('fontSizeSlider');
+  const fontSizeValue = document.getElementById('fontSizeValue');
+  const fontColorInput = document.getElementById('fontColorInput');
+  const progressBar = document.getElementById('progressBar');
+  const btnMirror = document.getElementById('btnMirror');
+  const btnFullscreen = document.getElementById('btnFullscreen');
+
+  // ===== 持久化 =====
+  function saveState() {
+    localStorage.setItem('teleprompter_text', textInput.value);
+    localStorage.setItem('teleprompter_speed', speed);
+    localStorage.setItem('teleprompter_fontSize', fontSize);
+    localStorage.setItem('teleprompter_textColor', textColor);
+    localStorage.setItem('teleprompter_mirrored', isMirrored ? '1' : '0');
+  }
+
+  function loadState() {
+    const saved = localStorage.getItem('teleprompter_text');
+    if (saved !== null) textInput.value = saved;
+
+    const savedSpeed = parseFloat(localStorage.getItem('teleprompter_speed'));
+    if (!isNaN(savedSpeed) && savedSpeed >= 2 && savedSpeed <= 20) {
+      speed = savedSpeed;
+    }
+
+    const savedFontSize = parseInt(localStorage.getItem('teleprompter_fontSize'));
+    if (!isNaN(savedFontSize) && savedFontSize >= 32 && savedFontSize <= 96) {
+      fontSize = savedFontSize;
+      fontSizeSlider.value = fontSize;
+      fontSizeValue.textContent = fontSize + 'px';
+    }
+
+    const savedColor = localStorage.getItem('teleprompter_textColor');
+    if (savedColor) {
+      textColor = savedColor;
+    }
+
+    isMirrored = localStorage.getItem('teleprompter_mirrored') === '1';
+
+    speedSlider.value = speed;
+    speedValue.textContent = formatSpeed(speed);
+    fontColorInput.value = textColor;
+  }
+
+  function formatSpeed(v) {
+    return (v / 6).toFixed(1) + 'x';
+  }
+
+  // ===== 编辑模式 =====
+  function clearText() {
+    textInput.value = '';
+    saveState();
+    textInput.focus();
+  }
+
+  function startPrompter() {
+    fullText = textInput.value.trim();
+    if (!fullText) {
+      textInput.focus();
+      return;
+    }
+    saveState();
+
+    // 准备提词界面
+    scrollingText.textContent = fullText;
+    scrollingText.style.fontSize = fontSize + 'px';
+    speedSlider.value = speed;
+    speedValue.textContent = formatSpeed(speed);
+    fontSizeSlider.value = fontSize;
+    fontSizeValue.textContent = fontSize + 'px';
+
+    editMode.style.display = 'none';
+    prompterMode.style.display = 'block';
+
+    // 应用颜色与镜像状态
+    scrollingText.style.color = textColor;
+    fontColorInput.value = textColor;
+    applyMirrorState();
+
+    // 重置进度条
+    progressBar.style.width = '0%';
+
+    // 重置滚动位置：文字初始在视口底部以下
+    scrollOffset = 0;
+    applyScroll();
+    isPaused = false;
+    isRunning = true;
+    btnPause.textContent = '⏸';
+    btnPause.classList.remove('paused');
+    statusText.style.display = 'none';
+
+    lastTime = 0;
+    rafId = requestAnimationFrame(scrollLoop);
+    scheduleHideControls();
+  }
+
+  function stopPrompter() {
+    isRunning = false;
+    if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+    prompterMode.style.display = 'none';
+    editMode.style.display = '';
+    textInput.focus();
+    clearTimeout(hideControlsTimer);
+  }
+
+  // ===== 滚动引擎 =====
+  function scrollLoop(timestamp) {
+    if (!isRunning) return;
+    if (!lastTime) lastTime = timestamp;
+
+    const dt = Math.min(timestamp - lastTime, 50); // 防止大帧跳跃
+    lastTime = timestamp;
+
+    if (!isPaused) {
+      // 速度映射: speed(2-20) → 每秒滚动像素数 (15 - 250)
+      const pxPerSec = speed * speed * 0.55;
+      scrollOffset += pxPerSec * (dt / 1000);
+      applyScroll();
+    }
+
+    rafId = requestAnimationFrame(scrollLoop);
+  }
+
+  function applyScroll() {
+    const textHeight = scrollingText.scrollHeight;
+    const viewportHeight = prompterViewport.clientHeight;
+
+    // 文字底部到达阅读引导线（视口 38% 位置）时停止
+    const maxScroll = textHeight + viewportHeight * 0.62;
+
+    if (scrollOffset >= maxScroll) {
+      isPaused = true;
+      btnPause.textContent = '▶';
+      btnPause.classList.add('paused');
+      scrollOffset = maxScroll;
+      showControlsBriefly();
+    }
+
+    // 更新进度条
+    const progress = maxScroll > 0 ? Math.min((scrollOffset / maxScroll) * 100, 100) : 0;
+    progressBar.style.width = progress + '%';
+
+    const translateY = viewportHeight - scrollOffset;
+    scrollingText.style.transform = 'translateY(' + translateY + 'px)';
+  }
+
+  // ===== 暂停/继续 =====
+  function togglePause() {
+    if (!isRunning) return;
+    isPaused = !isPaused;
+
+    if (isPaused) {
+      btnPause.textContent = '▶';
+      btnPause.classList.add('paused');
+      showStatus('已暂停');
+      // 暂停时保持上次时间戳，避免恢复时跳跃
+      lastTime = 0;
+    } else {
+      btnPause.textContent = '⏸';
+      btnPause.classList.remove('paused');
+      statusText.style.display = 'none';
+    }
+    showControlsBriefly();
+  }
+
+  function showStatus(msg) {
+    statusText.textContent = msg;
+    statusText.style.display = 'block';
+    setTimeout(() => {
+      if (!isPaused) statusText.style.display = 'none';
+    }, 1200);
+  }
+
+  // ===== 重置滚动 =====
+  function resetScroll() {
+    scrollOffset = 0;
+    applyScroll();
+    lastTime = 0;
+    if (isPaused) {
+      isPaused = false;
+      btnPause.textContent = '⏸';
+      btnPause.classList.remove('paused');
+      statusText.style.display = 'none';
+    }
+    showControlsBriefly();
+  }
+
+  // ===== 速度 / 字号 =====
+  function onSpeedChange() {
+    speed = parseFloat(speedSlider.value);
+    speedValue.textContent = formatSpeed(speed);
+    saveState();
+    showControlsBriefly();
+  }
+
+  function onFontSizeChange() {
+    fontSize = parseInt(fontSizeSlider.value);
+    scrollingText.style.fontSize = fontSize + 'px';
+    fontSizeValue.textContent = fontSize + 'px';
+    saveState();
+    showControlsBriefly();
+  }
+
+  // ===== 字体颜色 =====
+  function onColorChange() {
+    textColor = fontColorInput.value;
+    scrollingText.style.color = textColor;
+    saveState();
+    showControlsBriefly();
+  }
+
+  // ===== 镜像翻转 =====
+  function toggleMirror() {
+    isMirrored = !isMirrored;
+    applyMirrorState();
+    saveState();
+    showControlsBriefly();
+  }
+
+  function applyMirrorState() {
+    if (isMirrored) {
+      prompterViewport.classList.add('mirrored');
+      btnMirror.style.color = '#4ade80';
+      btnMirror.style.borderColor = '#4ade80';
+    } else {
+      prompterViewport.classList.remove('mirrored');
+      btnMirror.style.color = '';
+      btnMirror.style.borderColor = '';
+    }
+  }
+
+  // ===== 全屏 =====
+  function toggleFullscreen() {
+    if (!document.fullscreenElement) {
+      prompterMode.requestFullscreen().catch(() => {});
+    } else {
+      document.exitFullscreen();
+    }
+    showControlsBriefly();
+  }
+
+  function onFullscreenChange() {
+    if (document.fullscreenElement) {
+      btnFullscreen.style.color = '#4ade80';
+      btnFullscreen.style.borderColor = '#4ade80';
+    } else {
+      btnFullscreen.style.color = '';
+      btnFullscreen.style.borderColor = '';
+    }
+  }
+
+  // ===== 控制栏自动隐藏 =====
+  function scheduleHideControls() {
+    clearTimeout(hideControlsTimer);
+    hideControlsTimer = setTimeout(() => {
+      if (!isPaused) {
+        controls.classList.add('hidden');
+      }
+    }, 3000);
+  }
+
+  function showControlsBriefly() {
+    controls.classList.remove('hidden');
+    scheduleHideControls();
+  }
+
+  // ===== 键盘快捷键 =====
+  document.addEventListener('keydown', function(e) {
+    // 编辑模式下 Enter 开始提词
+    if (prompterMode.style.display === 'none') {
+      if (e.key === 'Enter' && e.ctrlKey) {
+        e.preventDefault();
+        startPrompter();
+      }
+      return;
+    }
+
+    switch (e.key) {
+      case ' ':
+        e.preventDefault();
+        togglePause();
+        break;
+      case 'Escape':
+        stopPrompter();
+        break;
+      case 'ArrowUp':
+        e.preventDefault();
+        speed = Math.min(20, speed + 0.5);
+        speedSlider.value = speed;
+        speedValue.textContent = formatSpeed(speed);
+        saveState();
+        showControlsBriefly();
+        break;
+      case 'ArrowDown':
+        e.preventDefault();
+        speed = Math.max(2, speed - 0.5);
+        speedSlider.value = speed;
+        speedValue.textContent = formatSpeed(speed);
+        saveState();
+        showControlsBriefly();
+        break;
+      case 'ArrowLeft':
+        e.preventDefault();
+        fontSize = Math.max(32, fontSize - 4);
+        fontSizeSlider.value = fontSize;
+        scrollingText.style.fontSize = fontSize + 'px';
+        fontSizeValue.textContent = fontSize + 'px';
+        saveState();
+        showControlsBriefly();
+        break;
+      case 'ArrowRight':
+        e.preventDefault();
+        fontSize = Math.min(96, fontSize + 4);
+        fontSizeSlider.value = fontSize;
+        scrollingText.style.fontSize = fontSize + 'px';
+        fontSizeValue.textContent = fontSize + 'px';
+        saveState();
+        showControlsBriefly();
+        break;
+      case 'r':
+      case 'R':
+        resetScroll();
+        break;
+      case 'm':
+      case 'M':
+        toggleMirror();
+        break;
+      case 'f':
+      case 'F':
+        e.preventDefault();
+        toggleFullscreen();
+        break;
+    }
+  });
+
+  // 全屏变化监听
+  document.addEventListener('fullscreenchange', onFullscreenChange);
+
+  // 鼠标移动时显示控制栏
+  document.addEventListener('mousemove', function(e) {
+    if (prompterMode.style.display !== 'none') {
+      showControlsBriefly();
+    }
+  });
+
+  // 触屏点击时显示控制栏
+  document.addEventListener('touchstart', function() {
+    if (prompterMode.style.display !== 'none') {
+      showControlsBriefly();
+    }
+  });
+
+  // 窗口大小变化时重新计算
+  window.addEventListener('resize', function() {
+    if (isRunning) {
+      applyScroll();
+    }
+  });
+
+  // ===== 初始化 =====
+  loadState();
+  if (textInput.value) {
+    textInput.focus();
+    textInput.setSelectionRange(textInput.value.length, textInput.value.length);
+  }
+</script>
+</body>
+</html>
