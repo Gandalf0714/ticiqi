@@ -27,3 +27,8 @@ Thumbs.db
 
 # Logs
 *.log
+
+# 本地备份与工具文件
+*.backup.html
+.agents/
+skills-lock.json
